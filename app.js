@@ -1,0 +1,25 @@
+const $=id=>document.getElementById(id);const input=$('commentsInput'),fileInput=$('fileInput');let winners=[],history=[],toastTimer;
+function linesOf(s){return s.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
+function cleanUser(s){return s.trim().replace(/^@/,'').replace(/^"|"$/g,'').trim()}
+function parseLine(line){
+  const csv=line.match(/^"?([^",;]+)"?\s*[,;]\s*"?(.+?)"?$/);
+  if(csv)return {user:cleanUser(csv[1]),comment:csv[2].trim()};
+  const m=line.match(/^(@?[\w.\-]{2,40})\s*(?:[-–—:|]\s*)(.+)$/);
+  if(m)return {user:cleanUser(m[1]),comment:m[2].trim()};
+  const at=line.match(/@[\w.]+/);return {user:at?cleanUser(at[0]):line,comment:line};
+}
+function entries(){let a=linesOf(input.value).map(parseLine);a=a.filter((x,i)=>!(i===0&&/^(usuario|usuário|username|user|nome)$/i.test(x.user)));if($('uniqueUsers').checked){const seen=new Set();a=a.filter(x=>{const k=x.user.toLowerCase();if(seen.has(k))return false;seen.add(k);return true})}return a}
+function update(){const n=linesOf(input.value).length,a=entries();$('lineCount').textContent=`${n} ${n===1?'comentário':'comentários'}`;$('validCount').textContent=a.length.toLocaleString('pt-BR');$('winnerCount').max=Math.max(1,a.length);$('winnerCount').value=Math.min(Math.max(1,Number($('winnerCount').value)||1),Math.max(1,a.length));$('drawBtn').disabled=!a.length;$('dataStatus').textContent=a.length?`✓ ${a.length.toLocaleString('pt-BR')} participações válidas prontas para o sorteio.`:'✧ Adicione os comentários para preparar o sorteio.'}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function rand(n){if(crypto?.getRandomValues){const a=new Uint32Array(1),lim=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a)}while(a[0]>=lim);return a[0]%n}return Math.floor(Math.random()*n)}
+function toast(s){const t=$('toast');t.textContent=s;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2200)}
+function render(){ $('emptyResult').hidden=!!winners.length;$('winnerList').innerHTML=winners.map((w,i)=>`<article class="winner" style="animation-delay:${i*.2}s"><div class="winner-label">✧ GANHADOR ${String(i+1).padStart(2,'0')} ✧</div><div class="winner-name">${esc(w.user.startsWith('@')?w.user:'@'+w.user)}</div><div class="winner-comment">“${esc(w.comment)}”</div></article>`).join('');$('copyBtn').disabled=!winners.length}
+function draw(){let pool=entries();if(!pool.length)return;const qty=Math.min(Math.max(1,Number($('winnerCount').value)||1),pool.length);$('drawBtn').disabled=true;$('drawLabel').textContent='SORTEANDO...';$('emptyResult').hidden=false;$('emptyResult').innerHTML='<div class="star">✧</div><b>Escolhendo o ganhador...</b><span>Boa sorte a todos os participantes!</span>';$('winnerList').innerHTML='';$('resultsPanel').scrollIntoView({behavior:'smooth',block:'nearest'});setTimeout(()=>{winners=[];for(let i=0;i<qty;i++)winners.push(pool.splice(rand(pool.length),1)[0]);render();history.unshift({date:new Date().toLocaleString('pt-BR'),winners:[...winners]});renderHistory();$('drawBtn').disabled=false;$('drawLabel').textContent='REALIZAR NOVO SORTEIO'},1500)}
+function renderHistory(){$('historyWrap').hidden=!history.length;$('historyList').innerHTML=history.map(h=>`<div class="history-item"><span>${h.date}</span>${h.winners.map(w=>'@'+esc(w.user)).join(', ')}</div>`).join('')}
+input.addEventListener('input',update);$('uniqueUsers').addEventListener('change',update);$('clearBtn').onclick=()=>{input.value='';winners=[];render();update();$('drawLabel').textContent='REALIZAR SORTEIO'};$('drawBtn').onclick=draw;
+$('minusBtn').onclick=()=>$('winnerCount').value=Math.max(1,(+ $('winnerCount').value||1)-1);$('plusBtn').onclick=()=>$('winnerCount').value=Math.min(+$('winnerCount').max||1000,(+$('winnerCount').value||1)+1);
+$('winnerCount').onchange=()=>{$('winnerCount').value=Math.max(1,Math.min(+$('winnerCount').max||1000,+$('winnerCount').value||1))};
+$('copyBtn').onclick=async()=>{const s='SORTEIO — LOJA SANDRA CRISTINA\n'+winners.map((w,i)=>`${i+1}. @${w.user} — ${w.comment}`).join('\n');try{await navigator.clipboard.writeText(s);toast('Resultado copiado!')}catch(e){toast('Não foi possível copiar automaticamente.')}};
+$('clearHistory').onclick=()=>{history=[];renderHistory()};
+async function loadFile(f){if(!f)return;if(!/\.(csv|txt)$/i.test(f.name)){toast('Selecione um arquivo CSV ou TXT.');return}input.value=await f.text();update();toast('Lista importada com sucesso!')}
+fileInput.onchange=async e=>{await loadFile(e.target.files[0]);fileInput.value=''};const dz=$('dropzone');['dragenter','dragover'].forEach(x=>dz.addEventListener(x,e=>{e.preventDefault();dz.classList.add('dragover')}));['dragleave','drop'].forEach(x=>dz.addEventListener(x,e=>{e.preventDefault();dz.classList.remove('dragover')}));dz.ondrop=async e=>loadFile(e.dataTransfer.files[0]);update();render();
